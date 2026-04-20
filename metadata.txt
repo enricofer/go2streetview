@@ -11,9 +11,9 @@
 [general]
 name=go2streetview
 qgisMinimumVersion=3.36
-qgisMaximumVersion=3.98
-description=a plugin for Google Street View© interaction within QGIS
-version=10.1
+qgisMaximumVersion=4.99
+description=The plugin allows to get a window with Google Street View or Bing Bird's Eye clicking and dragging the cursor on map to set location and direction of the desired view.
+version=11.0
 author=Enrico Ferreguti
 email=enricofer@gmail.com
 
@@ -22,7 +22,28 @@ email=enricofer@gmail.com
 # Optional items:
 
 # Uncomment the following line and add your changelog entries:
-changelog =v8.4
+changelog =v11.1
+  QGIS 4 / Qt6 Windows: auto-detect non-rendering QtWebEngine and offer a one-click fix
+  that persists QTWEBENGINE_CHROMIUM_FLAGS=--single-process as a user env var (setx,
+  no admin required). Falls back to showing the manual PowerShell command.
+  Updated metadata with correct install steps.
+  v11.0
+  Deep code cleanup and Qt6/QGIS 4 compatibility refactoring:
+  - Fixed WebEngine rendering (replaced removed QtWebKit mainFrame().render with webview.grab())
+  - Fixed Qt6 QVariant/.toInt()/.toByteArray() incompatibilities
+  - Fixed deprecated fieldNameIndex() → fields().lookupField()
+  - Fixed Google Maps API: enforced HTTPS, removed deprecated sensor parameter
+  - Removed dead code: setupInspector(), scanForCoverageLayer(), mapRotationChanged()
+  - Removed unused imports (tempfile, string.digits, utils)
+  - Replaced 21 bare except: with except Exception:
+  - Replaced 13 debug print() with QgsMessageLog
+  - Added QApplication.processEvents() after time.sleep() to prevent UI freeze
+  - Fixed window title typo
+  v10.2
+  Fixed auto-install: use real Python executable instead of sys.executable (which points to qgis-bin.exe)
+  v10.1
+  Migrated PyQt5 imports to qgis.PyQt for Qt5/Qt6 compatibility (QGIS 3.x and 4.x)
+  v10.0
   snapshots issues fixes
   fix python 3.9 update - courtesy of https://github.com/denchat
   v8.5
@@ -36,9 +57,22 @@ changelog =v8.4
   v10.0
   Drop Qt WebKit for Qt WebEngine
   Digitize on streetview window
-  v10.1
-  Add control to enable/disable digitize on streetview
-about = Go2streetview allows to get a Google Street View frame clicking and dragging the cursor on map to set location and direction of the desired view. Features: Automatic SRS conversion, Transparent proxying, View position on map, Take Snapshots of current view, Dockable Dialog Windows, Overlay info layer support, Map follows Streetview, Streetview service coverage, Digitize on Street View
+about = Go2streetview allows to get a window with Google Street View or Bing Bird's Eye clicking and dragging the cursor on map to set location and direction of the desired view.
+    Features: Automatic SRS conversion, Transparent proxying, View position on map, Take Snapshots of current view, Dockable Dialog Windows, Overlay info layer support, Map follows Streetview, Streetview service coverage.
+
+    QGIS 4 / Qt6 note:
+    This plugin requires QtWebEngine. On QGIS 4 (Qt6), if PyQt6-WebEngine is not already installed,
+    the plugin will offer to install it automatically on first load.
+    To install manually, open the OSGeo4W Shell and run:
+      python -m pip install PyQt6-WebEngine
+
+    If after installation the embedded views stay blank (Chromium child process fails to spawn
+    on some QGIS 4 / Qt6 Windows builds), set this Windows user environment variable and
+    restart QGIS:
+      QTWEBENGINE_CHROMIUM_FLAGS = --single-process
+    PowerShell one-liner (no admin required):
+      [Environment]::SetEnvironmentVariable("QTWEBENGINE_CHROMIUM_FLAGS","--single-process","User")
+    The plugin will detect a non-rendering WebEngine on first use and show the same instruction.
 # tags are comma separated with spaces allowed
 tags = google, street, view, streetview, bing, bird s eye, snapshot, nominating, overlay, markers
 
