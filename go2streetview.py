@@ -19,14 +19,28 @@
  ***************************************************************************/
 """
 from qgis.PyQt.QtWidgets import QApplication
-from PyQt5 import Qt, QtCore, QtWidgets, QtGui, QtWebEngineWidgets, QtXml, QtNetwork, uic
-from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage
-from PyQt5.QtWebChannel import QWebChannel
-from PyQt5.QtCore import QSettings, QTranslator, qVersion, QCoreApplication, Qt
-from PyQt5.QtCore import pyqtSlot
+from qgis.PyQt import QtCore, QtWidgets, QtGui, QtXml, QtNetwork, uic
+from qgis.PyQt.QtCore import QSettings, QTranslator, QCoreApplication, Qt, QT_VERSION_STR
+from qgis.PyQt.QtCore import pyqtSlot
+
+# QtWebEngine may not be installed in all QGIS distributions
+HAS_WEBENGINE = False
+try:
+    from qgis.PyQt.QtWebEngineWidgets import QWebEngineView, QWebEnginePage
+    from qgis.PyQt.QtWebChannel import QWebChannel
+    HAS_WEBENGINE = True
+except ImportError:
+    try:
+        from PyQt6.QtWebEngineWidgets import QWebEngineView
+        from PyQt6.QtWebEngineCore import QWebEnginePage
+        from PyQt6.QtWebChannel import QWebChannel
+        HAS_WEBENGINE = True
+    except ImportError:
+        QWebEngineView = None
+        QWebEnginePage = None
+        QWebChannel = None
 from qgis import core, utils, gui
 from qgis.utils import iface, qgsfunction, plugins
-from string import digits
 from .go2streetviewDialog import go2streetviewDialog, dumWidget,snapshotLicenseDialog, infobox
 from .snapshot import snapShot
 from .transformgeom import transformGeometry
@@ -36,13 +50,15 @@ from .transformgeom import transformGeometry
 import resources_rc
 
 import webbrowser
-import tempfile
 import os
 import math
 import time
 import json
 import configparser
-import sip
+try:
+    import sip
+except ImportError:
+    from PyQt6 import sip
 import pathlib  
 import datetime
 
@@ -51,6 +67,85 @@ DEBUG_URL = 'http://127.0.0.1:%s' % DEBUG_PORT
 os.environ['QTWEBENGINE_REMOTE_DEBUGGING'] = DEBUG_PORT
 
 H_SV_CAMERA = 2.7
+
+# Qt6 scoped enum compatibility - Qt enums
+try:
+    Qt_Checked = QtCore.Qt.CheckState.Checked
+    Qt_Unchecked = QtCore.Qt.CheckState.Unchecked
+except AttributeError:
+    Qt_Checked = QtCore.Qt.Checked
+    Qt_Unchecked = QtCore.Qt.Unchecked
+
+try:
+    Qt_LeftDockWidgetArea = QtCore.Qt.DockWidgetArea.LeftDockWidgetArea
+except AttributeError:
+    Qt_LeftDockWidgetArea = QtCore.Qt.LeftDockWidgetArea
+
+try:
+    Qt_red = QtCore.Qt.GlobalColor.red
+    Qt_blue = QtCore.Qt.GlobalColor.blue
+    Qt_green = QtCore.Qt.GlobalColor.green
+    Qt_yellow = QtCore.Qt.GlobalColor.yellow
+except AttributeError:
+    Qt_red = QtCore.Qt.red
+    Qt_blue = QtCore.Qt.blue
+    Qt_green = QtCore.Qt.green
+    Qt_yellow = QtCore.Qt.yellow
+
+try:
+    Qt_ControlModifier = QtCore.Qt.KeyboardModifier.ControlModifier
+except AttributeError:
+    Qt_ControlModifier = QtCore.Qt.ControlModifier
+
+try:
+    Qt_WindowStaysOnTopHint = QtCore.Qt.WindowType.WindowStaysOnTopHint
+except AttributeError:
+    Qt_WindowStaysOnTopHint = QtCore.Qt.WindowStaysOnTopHint
+
+# Qt6 scoped enum compatibility - QGIS enums
+try:
+    QgsWkbTypes_PointGeometry = core.Qgis.GeometryType.Point
+    QgsWkbTypes_LineGeometry = core.Qgis.GeometryType.Line
+    QgsWkbTypes_PolygonGeometry = core.Qgis.GeometryType.Polygon
+except AttributeError:
+    QgsWkbTypes_PointGeometry = core.QgsWkbTypes.PointGeometry
+    QgsWkbTypes_LineGeometry = core.QgsWkbTypes.LineGeometry
+    QgsWkbTypes_PolygonGeometry = core.QgsWkbTypes.PolygonGeometry
+
+try:
+    QgsRubberBand_ICON_CIRCLE = gui.QgsRubberBand.IconType.ICON_CIRCLE
+except AttributeError:
+    QgsRubberBand_ICON_CIRCLE = gui.QgsRubberBand.ICON_CIRCLE
+
+# Qt6 scoped enum compatibility - QWebEngineSettings
+# In Qt6, QWebEngineSettings moved from QtWebEngineWidgets to QtWebEngineCore
+_QWebEngineSettings = None
+for _mod in ['qgis.PyQt.QtWebEngineCore', 'PyQt6.QtWebEngineCore',
+             'qgis.PyQt.QtWebEngineWidgets', 'PyQt6.QtWebEngineWidgets']:
+    try:
+        _QWebEngineSettings = __import__(_mod, fromlist=['QWebEngineSettings']).QWebEngineSettings
+        break
+    except (ImportError, AttributeError):
+        continue
+if _QWebEngineSettings is not None:
+    try:
+        _QWebEngineSettings_JavascriptEnabled = _QWebEngineSettings.WebAttribute.JavascriptEnabled
+        _QWebEngineSettings_LocalContentCanAccessRemoteUrls = _QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls
+        _QWebEngineSettings_ErrorPageEnabled = _QWebEngineSettings.WebAttribute.ErrorPageEnabled
+        _QWebEngineSettings_PluginsEnabled = _QWebEngineSettings.WebAttribute.PluginsEnabled
+    except AttributeError:
+        _QWebEngineSettings_JavascriptEnabled = _QWebEngineSettings.JavascriptEnabled
+        _QWebEngineSettings_LocalContentCanAccessRemoteUrls = _QWebEngineSettings.LocalContentCanAccessRemoteUrls
+        _QWebEngineSettings_ErrorPageEnabled = _QWebEngineSettings.ErrorPageEnabled
+        _QWebEngineSettings_PluginsEnabled = _QWebEngineSettings.PluginsEnabled
+
+# Qt6 scoped enum compatibility - QVariant
+try:
+    QVariant_String = QtCore.QVariant.Type.String
+    QVariant_Int = QtCore.QVariant.Type.Int
+except AttributeError:
+    QVariant_String = QtCore.QVariant.String
+    QVariant_Int = QtCore.QVariant.Int
 
 @qgsfunction(args=0, group='go2streetview', usesgeometry=True)
 def get_streetview_pov(value1, feature, parent):
@@ -101,7 +196,7 @@ def get_streetview_url(value1, feature, parent):
     """
     sv = plugins['go2streetview']
     toP = sv.transformToWGS84(feature.geometry().centroid().asPoint())
-    print (0,toP.x(),toP.y())
+    core.QgsMessageLog.logMessage(str((0, toP.x(), toP.y())), 'go2streetview', core.Qgis.Info)
     h = 640.0
     w = 640.0
     if value1 > 1:
@@ -154,7 +249,7 @@ class go2streetview(gui.QgsMapTool):
             self.translator = QTranslator()
             self.translator.load(locale_path)
 
-            if qVersion() > '4.3.3':
+            if QT_VERSION_STR > '4.3.3':
                 QCoreApplication.installTranslator(self.translator)
 
         gui.QgsMapTool.__init__(self, self.canvas)
@@ -200,7 +295,7 @@ class go2streetview(gui.QgsMapTool):
         #self.apdockwidget.
         self.apdockwidget.setObjectName("go2streetview")
         self.apdockwidget.setWidget(self.dumView)
-        self.iface.addDockWidget( QtCore.Qt.LeftDockWidgetArea, self.apdockwidget)
+        self.iface.addDockWidget( Qt_LeftDockWidgetArea, self.apdockwidget)
         self.apdockwidget.update()
 
         self.viewHeight=self.apdockwidget.size().height()
@@ -213,15 +308,15 @@ class go2streetview(gui.QgsMapTool):
         self.view.BE.page().setWebChannel(self.channel)
         
 
-        self.view.SV.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.JavascriptEnabled, True)
-        self.view.SV.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
-        self.view.SV.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.ErrorPageEnabled, True)
-        self.view.SV.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.PluginsEnabled, True)
+        self.view.SV.settings().setAttribute(_QWebEngineSettings_JavascriptEnabled, True)
+        self.view.SV.settings().setAttribute(_QWebEngineSettings_LocalContentCanAccessRemoteUrls, True)
+        self.view.SV.settings().setAttribute(_QWebEngineSettings_ErrorPageEnabled, True)
+        self.view.SV.settings().setAttribute(_QWebEngineSettings_PluginsEnabled, True)
 
-        self.view.BE.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.JavascriptEnabled, True)
-        self.view.BE.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
-        self.view.BE.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.ErrorPageEnabled, True)
-        self.view.BE.settings().setAttribute(QtWebEngineWidgets.QWebEngineSettings.PluginsEnabled, True)
+        self.view.BE.settings().setAttribute(_QWebEngineSettings_JavascriptEnabled, True)
+        self.view.BE.settings().setAttribute(_QWebEngineSettings_LocalContentCanAccessRemoteUrls, True)
+        self.view.BE.settings().setAttribute(_QWebEngineSettings_ErrorPageEnabled, True)
+        self.view.BE.settings().setAttribute(_QWebEngineSettings_PluginsEnabled, True)
 
         #self.view.SV.loadFinished.connect(self.handleLoaded)
 
@@ -237,22 +332,21 @@ class go2streetview(gui.QgsMapTool):
         self.pressed=None
         self.CTRLPressed=None
 
-        self.controlShape = gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.LineGeometry )
+        self.controlShape = gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_LineGeometry )
         self.controlShape.setWidth( 1 )
-        self.position=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.PointGeometry )
+        self.position=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_PointGeometry )
         self.position.setWidth( 5 )
-        self.position.setIcon(gui.QgsRubberBand.ICON_CIRCLE)
+        self.position.setIcon(QgsRubberBand_ICON_CIRCLE)
         self.position.setIconSize(6)
-        self.position.setColor(QtCore.Qt.red)
-        self.aperture=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.LineGeometry )
+        self.position.setColor(Qt_red)
+        self.aperture=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_LineGeometry )
 
-        self.digitizePosition=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.PointGeometry )
-        self.digitizePosition.setIcon(gui.QgsRubberBand.ICON_CIRCLE)
+        self.digitizePosition=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_PointGeometry )
+        self.digitizePosition.setIcon(QgsRubberBand_ICON_CIRCLE)
         self.digitizePosition.setIconSize(6)
-        self.digitizePosition.setColor(QtCore.Qt.green)
+        self.digitizePosition.setColor(Qt_green)
 
         self.rotateTool = transformGeometry()
-        self.canvas.rotationChanged.connect(self.mapRotationChanged)
         self.canvas.scaleChanged.connect(self.setPosition)
         self.dumLayer = core.QgsVectorLayer("Point?crs=EPSG:4326", "temporary_points", "memory")
         self.actualPOV = {"lat":0.0,"lon":0.0,"heading":0.0,"zoom":1,"pitch":0}
@@ -267,7 +361,7 @@ class go2streetview(gui.QgsMapTool):
         self.licenceDlg.APIkey.setText(self.APIkey)
         if terms == self.version:
             self.licenseAgree = True
-            self.licenceDlg.checkGoogle.setCheckState(QtCore.Qt.Checked)
+            self.licenceDlg.checkGoogle.setCheckState(Qt_Checked)
             self.licenceDlg.checkGoogle.setEnabled(False)
         else:
             self.licenseAgree = None
@@ -315,33 +409,22 @@ class go2streetview(gui.QgsMapTool):
         optionsMenu.addSeparator()
         self.viewLinks = optionsMenu.addAction(self.tr("View Streetview links"))
         self.viewLinks.setCheckable(True)
-        self.viewLinksWasChecked = (self.S.value("go2sv/linksOpt", defaultValue="false") == "true")
-        self.viewLinks.setChecked(self.viewLinksWasChecked)
+        self.viewLinks.setChecked(True)
         self.viewAddress = optionsMenu.addAction(self.tr("View Streetview address"))
         self.viewAddress.setCheckable(True)
-        self.viewAddressWasChecked = (self.S.value("go2sv/addressOpt", defaultValue="false") == "true")
-        self.viewAddress.setChecked(self.viewAddressWasChecked)
+        self.viewAddress.setChecked(False)
         self.imageDateControl = optionsMenu.addAction(self.tr("View Streetview image date"))
         self.imageDateControl.setCheckable(True)
-        self.imageDateControlWasChecked = (self.S.value("go2sv/imgDateCtrl", defaultValue="false") == "true")
-        self.imageDateControl.setChecked(self.imageDateControlWasChecked)
+        self.imageDateControl.setChecked(False)
         self.viewZoomControl = optionsMenu.addAction(self.tr("View Streetview zoom control"))
         self.viewZoomControl.setCheckable(True)
-        self.viewZoomControlWasChecked = (self.S.value("go2sv/zoomCtrlOpt", defaultValue="false") == "true")
-        self.viewZoomControl.setChecked(self.viewZoomControlWasChecked)
+        self.viewZoomControl.setChecked(False)
         self.viewPanControl = optionsMenu.addAction(self.tr("View Streetview pan control"))
         self.viewPanControl.setCheckable(True)
-        self.viewPanControlWasChecked = (self.S.value("go2sv/panCtrlOpt", defaultValue="false") == "true")
-        self.viewPanControl.setChecked(self.viewPanControlWasChecked)
+        self.viewPanControl.setChecked(False)
         self.clickToGoControl = optionsMenu.addAction(self.tr("Streetview click to go"))
         self.clickToGoControl.setCheckable(True)
-        self.clickToGoControlWasChecked = (self.S.value("go2sv/clickToGoOpt", defaultValue="true") == "true")
-        self.clickToGoControl.setChecked(self.clickToGoControlWasChecked)
-        self.digitizeControl = optionsMenu.addAction(self.tr("Digitize on streetview"))
-        self.digitizeControl.setCheckable(True)
-        self.digitizeControlWasChecked = (self.S.value("go2sv/digitizeOpt", defaultValue="true") == "true")
-        self.digitizeControl.setChecked(self.digitizeControlWasChecked)
-
+        self.clickToGoControl.setChecked(True)
         self.checkFollow.toggled.connect(self.updateRotate)
         self.viewLinks.toggled.connect(self.updateSVOptions)
         self.viewAddress.toggled.connect(self.updateSVOptions)
@@ -357,27 +440,39 @@ class go2streetview(gui.QgsMapTool):
         self.aboutItem.triggered.connect(self.aboutAction)
         self.view.btnMenu.setIcon(QtGui.QIcon(os.path.join(self.dirPath,"res","down.png")))
         self.view.btnMenu.setMenu(contextMenu)
-        self.view.btnMenu.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        try:
+            _instant = QtWidgets.QToolButton.ToolButtonPopupMode.InstantPopup
+        except AttributeError:
+            _instant = QtWidgets.QToolButton.InstantPopup
+        self.view.btnMenu.setPopupMode(_instant)
 
     def updateSVOptions(self):
-        linksOpt = ("true" if self.viewLinks.isChecked() else "false")
-        self.S.setValue("go2sv/linksOpt", linksOpt)
-        addressOpt = ("true" if self.viewAddress.isChecked() else "false")
-        self.S.setValue("go2sv/addressOpt", addressOpt)
-        imgDateCtrl = ("true" if self.imageDateControl.isChecked() else "false")
-        self.S.setValue("go2sv/imgDateCtrl", imgDateCtrl)
-        zoomCtrlOpt = ("true" if self.viewZoomControl.isChecked() else "false")
-        self.S.setValue("go2sv/zoomCtrlOpt", zoomCtrlOpt)
-        panCtrlOpt = ("true" if self.viewPanControl.isChecked() else "false")
-        self.S.setValue("go2sv/panCtrlOpt", panCtrlOpt)
-        clickToGoOpt = ("true" if self.clickToGoControl.isChecked() else "false")
-        self.S.setValue("go2sv/clickToGoOpt", clickToGoOpt)
+        if self.viewLinks.isChecked():
+            linksOpt = "true"
+        else:
+            linksOpt = "false"
+        if self.viewAddress.isChecked():
+            addressOpt = "true"
+        else:
+            addressOpt = "false"
+        if self.imageDateControl.isChecked():
+            imgDateCtrl = "true"
+        else:
+            imgDateCtrl = "false"
+        if self.viewZoomControl.isChecked():
+            zoomCtrlOpt = "true"
+        else:
+            zoomCtrlOpt = "false"
+        if self.viewPanControl.isChecked():
+            panCtrlOpt = "true"
+        else:
+            panCtrlOpt = "false"
+        if self.clickToGoControl.isChecked():
+            clickToGoOpt = "true"
+        else:
+            clickToGoOpt = "false"
         js = "this.panoClient.setOptions({linksControl:%s,addressControl:%s,imageDateControl:%s,zoomControl:%s,panControl:%s,clickToGo:%s});" %(linksOpt,addressOpt,imgDateCtrl,zoomCtrlOpt,panCtrlOpt,clickToGoOpt)
-        self.view.SV.page().runJavaScript(js)
-
-        digitizeOpt = ("true" if self.digitizeControl.isChecked() else "false")
-        self.S.setValue("go2sv/digitizeOpt", digitizeOpt)
-        js = "this.enableDigitizeCursor({})".format(digitizeOpt)
+        core.QgsMessageLog.logMessage(str(self.view.SV.page()), 'go2streetview', core.Qgis.Info)
         self.view.SV.page().runJavaScript(js)
 
 
@@ -405,31 +500,18 @@ class go2streetview(gui.QgsMapTool):
         else:
             try:
                 core.QgsProject.instance().removeMapLayer(self.coverageLayerId)
-            except:
+            except Exception:
                 pass
 
-    def scanForCoverageLayer(self):
-        return
-        #used for catching coverage layer if saved along with projectS
-        for layer_id,layer in core.QgsProject.instance().mapLayers().items():
-            if layer.type() == core.QgsMapLayer.PluginLayer and layer.id()[:19] == "Streetview_coverage":
-                self.showCoverage.blockSignals ( True )
-                self.showCoverage.setChecked(True)
-                self.showCoverage.blockSignals ( False )
-                self.coverageLayerId = layer.id()
 
     def updateRotate(self):
         if self.checkFollow.isChecked():
             try:
                 pass
                 #core.QgsProject.instance().removeMapLayer(self.coverageLayerId)
-            except:
+            except Exception:
                 pass
             self.setPosition()
-
-    def mapRotationChanged(self,r):
-        #unused landing method for rotationChanged signal.
-        return
 
     def getNearestSVLocation(self,lon,lat):
         js = "this.getNearestSVLocation(%f,%f)" %(lon,lat)
@@ -439,6 +521,7 @@ class go2streetview(gui.QgsMapTool):
             self.StreetviewRun()
             self.openSVDialog()
             time.sleep(1)
+            QApplication.processEvents()
             self.StreetviewRun()
             delay = 4
         else:
@@ -449,8 +532,8 @@ class go2streetview(gui.QgsMapTool):
         timeout = False
         while not (self.SVLocationResponse or timeout):
             time.sleep(0.2)
+            QApplication.processEvents()
             tdiff = datetime.datetime.now()-start
-            QtWidgets.QApplication.processEvents()
             if tdiff.seconds > delay:
                 timeout = True
         return self.SVLocationResponse
@@ -458,11 +541,8 @@ class go2streetview(gui.QgsMapTool):
     def printAction(self):
         #export tmp imgs of qwebviews
         for imgFile,webview in {"tmpSV.png":self.view.SV,"tmpBE.png":self.view.BE}.items():
-            painter = QtGui.QPainter()
-            img = QtGui.QImage(webview.size().width(), webview.size().height(), QtGui.QImage.Format_ARGB32)
-            painter.begin(img)
-            webview.page().mainFrame().render(painter)
-            painter.end()
+            pixmap = webview.grab()
+            img = pixmap.toImage()
             img.save(os.path.join(self.dirPath,"tmp",imgFile))
         # portion of code from: http://gis.stackexchange.com/questions/77848/programmatically-load-composer-from-template-and-generate-atlas-using-pyqgis
 
@@ -570,37 +650,33 @@ class go2streetview(gui.QgsMapTool):
         self.disableControlShape()
         try:
             core.QgsProject.instance().removeMapLayer(self.coverageLayerId)
-        except:
+        except Exception:
             pass
         # Hide License
         try:
             self.license.hide()
-        except:
+        except Exception:
             pass
         # Remove the plugin menu item and icon and dock Widget
         try:
             self.iface.projectRead.disconnect(self.projectReadAction)
-        except:
-            pass
-        try:
-            self.canvas.rotationChanged.disconnect(self.mapRotationChanged)
-        except:
+        except Exception:
             pass
         try:
             self.canvas.scaleChanged.disconnect(self.setPosition)
-        except:
+        except Exception:
             pass
         try:
             self.position.reset()
-        except:
+        except Exception:
             pass
         try:
             self.digitizePosition.reset()
-        except:
+        except Exception:
             pass
         try:
             self.aperture.reset()
-        except:
+        except Exception:
             pass
         self.iface.removePluginMenu("&go2streetview",self.StreetviewAction)
         self.iface.removeToolBarIcon(self.StreetviewAction)
@@ -611,10 +687,10 @@ class go2streetview(gui.QgsMapTool):
 
     @pyqtSlot(str)
     def catchJSevents(self,status):
-        print ("catchJSevents", status)
+        core.QgsMessageLog.logMessage("catchJSevents " + str(status), 'go2streetview', core.Qgis.Info)
         try:
             tmpPOV = json.JSONDecoder().decode(status)
-        except:
+        except Exception:
             tmpPOV = None
         if tmpPOV:
             if tmpPOV["transport"] == "drag":
@@ -651,18 +727,14 @@ class go2streetview(gui.QgsMapTool):
         
         try:
             actualWGS84 = core.QgsPointXY (float(self.actualPOV['lon']),float(self.actualPOV['lat']))
-        except:
+        except Exception:
             return
         
         actualSRS = self.transformToCurrentSRS(actualWGS84)
         if self.checkFollow.isChecked():
             try:
-                self.canvas.rotationChanged.disconnect(self.mapRotationChanged)
-            except:
-                pass
-            try:
                 self.canvas.scaleChanged.disconnect(self.setPosition)
-            except:
+            except Exception:
                 pass
             #self.canvas.setCenter(actualSRS)
             if float(self.actualPOV['heading'])>180:
@@ -673,20 +745,16 @@ class go2streetview(gui.QgsMapTool):
             self.canvas.setCenter(actualSRS)
             self.canvas.refresh()
             try:
-                self.canvas.rotationChanged.connect(self.mapRotationChanged)
-            except:
-                pass
-            try:
                 self.canvas.scaleChanged.connect(self.setPosition)
-            except:
+            except Exception:
                 pass
 
         self.position.reset()
-        self.position=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.PointGeometry )
+        self.position=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_PointGeometry )
         self.position.setWidth( 4 )
-        self.position.setIcon(gui.QgsRubberBand.ICON_CIRCLE)
+        self.position.setIcon(QgsRubberBand_ICON_CIRCLE)
         self.position.setIconSize(4)
-        self.position.setColor(QtCore.Qt.blue)
+        self.position.setColor(Qt_blue)
         self.position.addPoint(actualSRS)
         CS = self.canvas.mapUnitsPerPixel()*25
         zoom = float(self.actualPOV['zoom'])
@@ -697,9 +765,9 @@ class go2streetview(gui.QgsMapTool):
         A2y = A1y
 
         self.aperture.reset()
-        self.aperture=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.LineGeometry )
+        self.aperture=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_LineGeometry )
         self.aperture.setWidth( 3 )
-        self.aperture.setColor(QtCore.Qt.blue)
+        self.aperture.setColor(Qt_blue)
         self.aperture.addPoint(core.QgsPointXY(A1x,A1y))
         self.aperture.addPoint(actualSRS)
         self.aperture.addPoint(core.QgsPointXY(A2x,A2y))
@@ -710,11 +778,11 @@ class go2streetview(gui.QgsMapTool):
         a = math.radians(90 + self.actualPOV.get('pitch',0))
         POV_distance = H_SV_CAMERA/math.cos(a)*math.sin(a)
         self.digitizePosition.reset()
-        if self.digitizeControl.isChecked() and POV_distance >0 and POV_distance < 50:
-            self.digitizePosition=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.PointGeometry )
-            self.digitizePosition.setIcon(gui.QgsRubberBand.ICON_CIRCLE)
+        if POV_distance >0 and POV_distance < 50:
+            self.digitizePosition=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_PointGeometry )
+            self.digitizePosition.setIcon(QgsRubberBand_ICON_CIRCLE)
             self.digitizePosition.setIconSize(6)
-            self.digitizePosition.setColor(QtCore.Qt.green)
+            self.digitizePosition.setColor(Qt_green)
             self.digitizePosition.addPoint(core.QgsPointXY(actualSRS.x(),actualSRS.y()+POV_distance))
             self.digitizePosition.setToGeometry(self.rotateTool.rotate(self.digitizePosition.asGeometry(),actualSRS,angle))
             dlonlat = self.transformToWGS84(self.digitizePosition.asGeometry().asPoint())
@@ -758,7 +826,7 @@ class go2streetview(gui.QgsMapTool):
             self.disableControlShape()
             try:
                 self.StreetviewAction.setIcon(QtGui.QIcon(os.path.join(os.path.dirname(__file__), 'res', 'icoStreetview_gray.png')))
-            except:
+            except Exception:
                 pass
 
         else:
@@ -771,13 +839,13 @@ class go2streetview(gui.QgsMapTool):
                 self.enableControlShape(toInfoLayerProjection.transform(core.QgsPointXY(self.pointWgs84)))
 
     def resizeStreetview(self):
-        print("resizeStreetview")
+        core.QgsMessageLog.logMessage("resizeStreetview", 'go2streetview', core.Qgis.Info)
         #self.resizing = True
         self.resizeWidget()
         try:
             self.view.SV.loadFinished.connect(self.endRefreshWidget)
             self.refreshWidget(self.pointWgs84.x(), self.pointWgs84.y())
-        except:
+        except Exception:
             pass
 
     def refreshWidget(self, new_lon, new_lat):
@@ -789,7 +857,7 @@ class go2streetview(gui.QgsMapTool):
             self.view.SV.setUrl(QtCore.QUrl(QtCore.QDir.fromNativeSeparators(self.gswDialogUrl)))
 
     def endRefreshWidget(self):
-        print("endRefreshWidget")
+        core.QgsMessageLog.logMessage("endRefreshWidget", 'go2streetview', core.Qgis.Info)
         self.view.SV.loadFinished.disconnect()
         self.refreshWidget(self.pointWgs84.x(), self.pointWgs84.y())
 
@@ -797,7 +865,7 @@ class go2streetview(gui.QgsMapTool):
         self.explore()
 
     def resizeWidget(self):
-        print("resizeWidget")
+        core.QgsMessageLog.logMessage("resizeWidget", 'go2streetview', core.Qgis.Info)
         self.viewHeight=self.view.size().height()
         self.viewWidth=self.view.size().width()
         self.view.SV.resize(self.viewWidth,self.viewHeight)
@@ -865,8 +933,8 @@ class go2streetview(gui.QgsMapTool):
         self.pressy = event.pos().y()
         self.movex = event.pos().x()
         self.movey = event.pos().y()
-        self.highlight=gui.QgsRubberBand(self.iface.mapCanvas(),core.QgsWkbTypes.LineGeometry )
-        self.highlight.setColor(QtCore.Qt.yellow)
+        self.highlight=gui.QgsRubberBand(self.iface.mapCanvas(),QgsWkbTypes_LineGeometry )
+        self.highlight.setColor(Qt_yellow)
         self.highlight.setWidth(5)
         self.PressedPoint = self.canvas.getCoordinateTransform().toMapCoordinates(self.pressx, self.pressy)
         self.pointWgs84 = self.transformToWGS84(self.PressedPoint)
@@ -887,7 +955,7 @@ class go2streetview(gui.QgsMapTool):
     def canvasReleaseEvent(self, event):
         # Release event handler inherited from QgsMapTool needed to calculate heading
         event.modifiers()
-        if (event.modifiers() & QtCore.Qt.ControlModifier):
+        if (event.modifiers() & Qt_ControlModifier):
             CTRLPressed = True
         else:
             CTRLPressed = None
@@ -895,7 +963,7 @@ class go2streetview(gui.QgsMapTool):
         self.highlight.reset()
         if not self.licenseAgree:
             self.licenceDlg.checkGoogle.stateChanged.connect(self.checkLicenseAction)
-            self.licenceDlg.setWindowFlags(self.licenceDlg.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+            self.licenceDlg.setWindowFlags(self.licenceDlg.windowFlags() | Qt_WindowStaysOnTopHint)
             self.licenceDlg.show()
             self.licenceDlg.raise_()
             self.licenceDlg.activateWindow()
@@ -921,7 +989,7 @@ class go2streetview(gui.QgsMapTool):
         # procedure for compiling streetview and gmaps url with the given location and heading
         self.heading = math.trunc(self.heading)
         if show:
-            self.view.setWindowTitle("Google Street Merda")
+            self.view.setWindowTitle("Google Street View")
             self.apdockwidget.setWidget(self.view)
             self.view.show()
             self.apdockwidget.raise_()
@@ -968,18 +1036,19 @@ class go2streetview(gui.QgsMapTool):
         cyclePause = 0
         while self.httpConnecting:
             time.sleep(1)
+            QApplication.processEvents()
             cyclePause += 1
             if cyclePause > 1:
                 break
-        if self.infoBoxManager.getInfolayer().geometryType() == core.QgsWkbTypes.PointGeometry:
+        if self.infoBoxManager.getInfolayer().geometryType() == QgsWkbTypes_PointGeometry:
             self.pointBuffer(p)
-        elif self.infoBoxManager.getInfolayer().geometryType() == core.QgsWkbTypes.LineGeometry:
+        elif self.infoBoxManager.getInfolayer().geometryType() == QgsWkbTypes_LineGeometry:
             self.lineBuffer(p)
-        elif self.infoBoxManager.getInfolayer().geometryType() == core.QgsWkbTypes.PolygonGeometry :
+        elif self.infoBoxManager.getInfolayer().geometryType() == QgsWkbTypes_PolygonGeometry :
             self.pointBuffer(p)
             self.lineBuffer(p,polygons = True)
         else:
-            print ("Geometry error", self.infoBoxManager.getInfolayer().geometryType())
+            core.QgsMessageLog.logMessage("Geometry error " + str(self.infoBoxManager.getInfolayer().geometryType()), 'go2streetview', core.Qgis.Info)
 
     def enableControlShape(self,XYPoint):
         pointgeom = core.QgsGeometry.fromPointXY(XYPoint)
@@ -989,7 +1058,7 @@ class go2streetview(gui.QgsMapTool):
     def disableControlShape(self):
         try:
             self.controlShape.reset()
-        except:
+        except Exception:
             pass
 
     def pointBuffer(self,p):
@@ -1000,19 +1069,19 @@ class go2streetview(gui.QgsMapTool):
         bufferLayer = core.QgsVectorLayer("Point?crs="+infoLayer.crs().toWkt(), "temporary_points", "memory")
         #bufferLayer.setCrs(infoLayer.crs()) #This generates alert message
         bufferLayer.startEditing()
-        bufferLayer.addAttribute(core.QgsField("id",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("html",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("icon",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("fid",QtCore.QVariant.Int))
+        bufferLayer.addAttribute(core.QgsField("id",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("html",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("icon",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("fid",QVariant_Int))
         self.enableControlShape(toInfoLayerProjection.transform(core.QgsPointXY(p)))
         fetched = 0
         self.featsId = self.infoBoxManager.getContextFeatures(toInfoLayerProjection.transform(p))
         for featId in self.featsId:
             feat = infoLayer.getFeatures(core.QgsFeatureRequest(featId)).__next__()
             if fetched < 200:
-                if infoLayer.geometryType() == core.QgsWkbTypes.PolygonGeometry:
+                if infoLayer.geometryType() == QgsWkbTypes_PolygonGeometry:
                     fGeom = feat.geometry().pointOnSurface()
-                elif infoLayer.geometryType() == core.QgsWkbTypes.PointGeometry:
+                elif infoLayer.geometryType() == QgsWkbTypes_PointGeometry:
                     fGeom = feat.geometry()
                 if fGeom.isMultipart():
                     multipoint = fGeom.asMultiPoint()
@@ -1057,10 +1126,10 @@ class go2streetview(gui.QgsMapTool):
         bufferLayer = core.QgsVectorLayer("LineString?crs="+infoLayer.crs().toWkt(), "temporary_lines", "memory")
         #bufferLayer.setCrs(infoLayer.crs()) #This generates alert message
         bufferLayer.startEditing()
-        bufferLayer.addAttribute(core.QgsField("id",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("html",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("icon",QtCore.QVariant.String))
-        bufferLayer.addAttribute(core.QgsField("fid",QtCore.QVariant.Int))
+        bufferLayer.addAttribute(core.QgsField("id",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("html",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("icon",QVariant_String))
+        bufferLayer.addAttribute(core.QgsField("fid",QVariant_Int))
         fetched = 0
         cutBuffer = core.QgsGeometry.fromPointXY(toInfoLayerProjection.transform(core.QgsPointXY(p))).buffer(dBuffer*2,10)
         self.enableControlShape(toInfoLayerProjection.transform(core.QgsPointXY(p)))
@@ -1069,9 +1138,9 @@ class go2streetview(gui.QgsMapTool):
         for featId in self.featsId:
             feat = infoLayer.getFeatures(core.QgsFeatureRequest(featId)).__next__()
             if fetched < 1500:
-                if infoLayer.geometryType() == core.QgsWkbTypes.PolygonGeometry:
-                    fGeom = feat.geometry().convertToType(core.QgsWkbTypes.LineGeometry)
-                elif infoLayer.geometryType() == core.QgsWkbTypes.LineGeometry:
+                if infoLayer.geometryType() == QgsWkbTypes_PolygonGeometry:
+                    fGeom = feat.geometry().convertToType(QgsWkbTypes_LineGeometry)
+                elif infoLayer.geometryType() == QgsWkbTypes_LineGeometry:
                     fGeom = feat.geometry()
                 if fGeom:
                     #break on closest point on segment to pov to improve visibility
@@ -1117,14 +1186,17 @@ class go2streetview(gui.QgsMapTool):
         core.QgsMessageLog.logMessage("webview lines refreshed", tag="go2streetview", level=core.Qgis.Info)
 
     def noSVConnectionsPending(self,reply):
-        print ("finished loading SV")
+        core.QgsMessageLog.logMessage("finished loading SV", 'go2streetview', core.Qgis.Info)
         self.httpConnecting = None
         if reply.error() == QtNetwork.QNetworkReply.NoError:
             pass
         elif reply.error() == QtNetwork.QNetworkReply.ContentNotFoundError:
             failedUrl = reply.request.url()
-            httpStatus = reply.attribute(QtNetwork.QNetworkRequest.HttpStatusCodeAttribute).toInt()
-            httpStatusMessage = reply.attribute(QtNetwork.QNetworkRequest.HttpReasonPhraseAttribute).toByteArray()
+            try:
+                httpStatus = int(reply.attribute(QtNetwork.QNetworkRequest.HttpStatusCodeAttribute))
+            except (TypeError, ValueError):
+                httpStatus = 0
+            httpStatusMessage = reply.attribute(QtNetwork.QNetworkRequest.HttpReasonPhraseAttribute) or b''
             core.QgsMessageLog.logMessage("STREETVIEW FAILED REQUEST: {} {} {}".format(failedUrl,httpStatus,httpStatusMessage), tag="go2streetview", level=core.Qgis.Critical)
         else:
             core.QgsMessageLog.logMessage("STREETVIEW OTHER CONNECTION ERROR: {}".format(reply.error()), tag="go2streetview", level=core.Qgis.Critical)
@@ -1134,8 +1206,11 @@ class go2streetview(gui.QgsMapTool):
             pass
         elif reply.error() == QtNetwork.QNetworkReply.ContentNotFoundError:
             failedUrl = reply.request.url()
-            httpStatus = reply.attribute(QtNetwork.QNetworkRequest.HttpStatusCodeAttribute).toInt()
-            httpStatusMessage = reply.attribute(QtNetwork.QNetworkRequest.HttpReasonPhraseAttribute).toByteArray()
+            try:
+                httpStatus = int(reply.attribute(QtNetwork.QNetworkRequest.HttpStatusCodeAttribute))
+            except (TypeError, ValueError):
+                httpStatus = 0
+            httpStatusMessage = reply.attribute(QtNetwork.QNetworkRequest.HttpReasonPhraseAttribute) or b''
             core.QgsMessageLog.logMessage("GM FAILED REQUEST: {} {} {}".format(failedUrl,httpStatus,httpStatusMessage), tag="go2streetview", level=core.Qgis.Critical)
         else:
             core.QgsMessageLog.logMessage("GM OTHER CONNECTION ERROR: {}".format(reply.error()), tag="go2streetview", level=core.Qgis.Critical)
@@ -1143,7 +1218,6 @@ class go2streetview(gui.QgsMapTool):
     def projectReadAction(self):
         #remove current sketches
         self.infoBoxManager.restoreIni()
-        self.scanForCoverageLayer()
         if self.infoBoxManager.isEnabled() and self.apdockwidget.widget() != self.dumView:
             infoLayer = self.infoBoxManager.getInfolayer()
             toInfoLayerProjection = core.QgsCoordinateTransform(core.QgsCoordinateReferenceSystem("EPSG:4326"),
@@ -1163,10 +1237,4 @@ class go2streetview(gui.QgsMapTool):
             core.QgsMessageLog.logMessage("Failed loading", tag="go2streetview", level=core.Qgis.Critical)
             pass
 
-    def setupInspector(self):
-        print ("setupInspector")
-        return
-        self.page = self.view.SV.page()
-        self.page.settings().setAttribute(QtWebKit.QWebSettings.DeveloperExtrasEnabled, True)
-        self.webInspector = QtWebKitWidgets.QWebInspector(self)
-        self.webInspector.setPage(self.page)
+

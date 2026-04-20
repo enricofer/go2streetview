@@ -18,9 +18,8 @@
 """
 # Import the PyQt and QGIS libraries
 
-from PyQt5 import Qt, QtCore, QtWidgets, QtGui
+from qgis.PyQt import QtCore, QtWidgets, QtGui
 from qgis import core, utils, gui
-from string import digits
 from .go2streetviewDialog import snapshotNotesDialog
 from osgeo import ogr
 #from .reversegeocoder import ReverseGeocoder
@@ -34,6 +33,17 @@ import os
 import datetime
 import osgeo.ogr, osgeo.osr
 import os.path
+
+# Qt6 scoped enum compatibility
+try:
+    QVariant_String = QtCore.QVariant.Type.String
+except AttributeError:
+    QVariant_String = QtCore.QVariant.String
+
+try:
+    QgsWkbTypes_Point = core.Qgis.WkbType.Point
+except AttributeError:
+    QgsWkbTypes_Point = core.QgsWkbTypes.Point
 
 class snapShot():
 
@@ -91,7 +101,7 @@ class snapShot():
 
     # method to save google image to local file
     def saveImg(self,path = None):
-        urlimg="http://maps.googleapis.com/maps/api/streetview?size=640x400&location="+self.pov['lat']+","+self.pov['lon']+"&heading="+self.pov['heading']+"&pitch="+self.pov['pitch']+"&sensor=false&key="+self.parent.APIkey
+        urlimg="https://maps.googleapis.com/maps/api/streetview?size=640x400&location="+self.pov['lat']+","+self.pov['lon']+"&heading="+self.pov['heading']+"&pitch="+self.pov['pitch']+"&key="+self.parent.APIkey
         #print urlimg
         if path:
             self.file_name = path
@@ -119,25 +129,25 @@ class snapShot():
     # procedure to create shapefile log
     def createShapefile(self,path):
         fields = core.QgsFields()
-        fields.append(core.QgsField("date", QtCore.QVariant.String))
-        fields.append(core.QgsField("lon", QtCore.QVariant.String))
-        fields.append(core.QgsField("lat", QtCore.QVariant.String))
-        fields.append(core.QgsField("heading", QtCore.QVariant.String))
-        fields.append(core.QgsField("pitch", QtCore.QVariant.String))
-        fields.append(core.QgsField("address", QtCore.QVariant.String))
-        fields.append(core.QgsField("notes", QtCore.QVariant.String))
-        fields.append(core.QgsField("url", QtCore.QVariant.String, len=250))
-        fields.append(core.QgsField("type", QtCore.QVariant.String, len=8))
+        fields.append(core.QgsField("date", QVariant_String))
+        fields.append(core.QgsField("lon", QVariant_String))
+        fields.append(core.QgsField("lat", QVariant_String))
+        fields.append(core.QgsField("heading", QVariant_String))
+        fields.append(core.QgsField("pitch", QVariant_String))
+        fields.append(core.QgsField("address", QVariant_String))
+        fields.append(core.QgsField("notes", QVariant_String))
+        fields.append(core.QgsField("url", QVariant_String, len=250))
+        fields.append(core.QgsField("type", QVariant_String, len=8))
         srs = core.QgsCoordinateReferenceSystem ()
         srs.createFromProj4 ("+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs")
-        writer = core.QgsVectorFileWriter(path, "ISO 8859-1", fields,  core.QgsWkbTypes.Point, srs, "ESRI Shapefile")
+        writer = core.QgsVectorFileWriter(path, "ISO 8859-1", fields,  QgsWkbTypes_Point, srs, "ESRI Shapefile")
         del writer
 
     # procedure to store image and write log
     def saveShapeFile(self):
         zoom = float(self.pov['zoom'])
         fov = 3.9018*pow(zoom,2) - 42.432*zoom + 123
-        urlimg="http://maps.googleapis.com/maps/api/streetview?size=600x400&location="+self.pov['lat']+","+self.pov['lon']+"&heading="+self.pov['heading']+"&pitch="+self.pov['pitch']+"&sensor=false"+"&fov="+str(fov)+"&key="+self.parent.APIkey
+        urlimg="https://maps.googleapis.com/maps/api/streetview?size=600x400&location="+self.pov['lat']+","+self.pov['lon']+"&heading="+self.pov['heading']+"&pitch="+self.pov['pitch']+""+"&fov="+str(fov)+"&key="+self.parent.APIkey
         self.cb.setText(urlimg)
         sfPath=os.path.join(self.sessionDirectory(),"Streetview_snapshots_log.shp")
         if not os.path.isfile(sfPath):
@@ -145,7 +155,7 @@ class snapShot():
         vlayer = core.QgsVectorLayer(sfPath, "Streetview_snapshots_log", "ogr")
 
         if not "type" in [field.name() for field in vlayer.fields()]:
-            res = vlayer.dataProvider().addAttributes([core.QgsField("type", QtCore.QVariant.String)])
+            res = vlayer.dataProvider().addAttributes([core.QgsField("type", QVariant_String)])
             vlayer.updateFields()
 
             for feat in vlayer.getFeatures():
@@ -169,7 +179,7 @@ class snapShot():
         lon = self.pov['dlon'] if self.type == "digitize" else self.pov['lon']
         lat = self.pov['dlat'] if self.type == "digitize" else self.pov['lat']
 
-        print (self.pov)
+        core.QgsMessageLog.logMessage(str(self.pov), 'go2streetview', core.Qgis.Info)
 
         feat.initAttributes(9)
         feat.setAttribute(0,datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))

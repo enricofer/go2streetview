@@ -19,8 +19,9 @@ go2streetview
  ***************************************************************************/
 """
 
-from PyQt5 import Qt, QtCore, QtWidgets, QtGui, uic
-from qgis import core, utils, gui
+from qgis.PyQt import QtCore, QtWidgets, QtGui, uic
+from qgis.PyQt.QtCore import QUrl
+from qgis import core, gui
 
 import json
 import os
@@ -28,6 +29,152 @@ import os
 import html
 import xml.sax.saxutils
 import resources_rc
+
+# Import QWebEngineView with fallback (same logic as go2streetview.py)
+_QWebEngineView = None
+try:
+    from qgis.PyQt.QtWebEngineWidgets import QWebEngineView as _QWebEngineView
+except ImportError:
+    try:
+        from PyQt6.QtWebEngineWidgets import QWebEngineView as _QWebEngineView
+    except ImportError:
+        pass
+
+# Session flag: set True once the Qt6 WebEngine rendering issue has been reported
+_webengine_broken_warned = False
+
+
+def _apply_webengine_fix_windows():
+    """Persist QTWEBENGINE_CHROMIUM_FLAGS=--single-process as a Windows user env var.
+
+    Uses `setx` (no admin required). Returns (ok, detail) tuple.
+    """
+    import subprocess
+    import sys as _sys
+    try:
+        cflags = subprocess.CREATE_NO_WINDOW if _sys.platform == 'win32' else 0
+        subprocess.check_call(
+            ['setx', 'QTWEBENGINE_CHROMIUM_FLAGS', '--single-process'],
+            creationflags=cflags
+        )
+        return True, None
+    except Exception as e:
+        return False, str(e)
+
+
+def _suggest_webengine_fix():
+    """Show a one-time dialog offering to fix a non-rendering QtWebEngine.
+
+    Triggered when loadFinished(ok=False) fires for about:blank on the first page load —
+    a reliable signal that Chromium child process can't spawn (common with QGIS 4 / Qt6 on Windows).
+    Offers an automatic fix via `setx`, or shows the manual PowerShell command.
+    """
+    global _webengine_broken_warned
+    if _webengine_broken_warned:
+        return
+    # Don't warn if the known fix is already applied
+    flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '')
+    if '--single-process' in flags:
+        return
+    _webengine_broken_warned = True
+    core.QgsMessageLog.logMessage(
+        "QtWebEngine failed to render about:blank. "
+        "Set QTWEBENGINE_CHROMIUM_FLAGS=--single-process as a Windows user env var and restart QGIS.",
+        'go2streetview', core.Qgis.Critical
+    )
+    try:
+        _icon_warning = (QtWidgets.QMessageBox.Icon.Warning
+                         if hasattr(QtWidgets.QMessageBox, 'Icon')
+                         else QtWidgets.QMessageBox.Warning)
+        _role_accept = (QtWidgets.QMessageBox.ButtonRole.AcceptRole
+                        if hasattr(QtWidgets.QMessageBox, 'ButtonRole')
+                        else QtWidgets.QMessageBox.AcceptRole)
+        _role_action = (QtWidgets.QMessageBox.ButtonRole.ActionRole
+                        if hasattr(QtWidgets.QMessageBox, 'ButtonRole')
+                        else QtWidgets.QMessageBox.ActionRole)
+        _role_reject = (QtWidgets.QMessageBox.ButtonRole.RejectRole
+                        if hasattr(QtWidgets.QMessageBox, 'ButtonRole')
+                        else QtWidgets.QMessageBox.RejectRole)
+
+        box = QtWidgets.QMessageBox()
+        box.setIcon(_icon_warning)
+        box.setWindowTitle("go2streetview - QtWebEngine not rendering")
+        box.setText(
+            "QtWebEngine is not rendering pages in this QGIS install "
+            "(common on QGIS 4 / Qt6 on Windows)."
+        )
+        box.setInformativeText(
+            "Fix: set the environment variable QTWEBENGINE_CHROMIUM_FLAGS "
+            "to '--single-process' and restart QGIS.\n\n"
+            "The plugin can apply this fix for you (user-scope, no admin required)."
+        )
+        apply_btn = box.addButton("Apply fix automatically", _role_accept)
+        manual_btn = box.addButton("Show manual command", _role_action)
+        box.addButton("Cancel", _role_reject)
+        box.exec()
+        clicked = box.clickedButton()
+
+        if clicked is apply_btn:
+            ok, detail = _apply_webengine_fix_windows()
+            if ok:
+                QtWidgets.QMessageBox.information(
+                    None, "go2streetview",
+                    "Fix applied. Please restart QGIS to complete the configuration."
+                )
+            else:
+                QtWidgets.QMessageBox.critical(
+                    None, "go2streetview - Automatic fix failed",
+                    "Could not apply the fix automatically:\n{}\n\n"
+                    "Open PowerShell and run:\n"
+                    '[Environment]::SetEnvironmentVariable('
+                    '"QTWEBENGINE_CHROMIUM_FLAGS","--single-process","User")\n\n'
+                    "Then restart QGIS.".format(detail)
+                )
+        elif clicked is manual_btn:
+            QtWidgets.QMessageBox.information(
+                None, "go2streetview - Manual fix",
+                "Open PowerShell (no admin required) and run:\n\n"
+                '[Environment]::SetEnvironmentVariable('
+                '"QTWEBENGINE_CHROMIUM_FLAGS","--single-process","User")\n\n'
+                "Then restart QGIS."
+            )
+    except Exception:
+        pass
+
+# Qt6 scoped enum compatibility
+try:
+    Qt_Checked = QtCore.Qt.CheckState.Checked
+    Qt_Unchecked = QtCore.Qt.CheckState.Unchecked
+except AttributeError:
+    Qt_Checked = QtCore.Qt.Checked
+    Qt_Unchecked = QtCore.Qt.Unchecked
+
+try:
+    QgsUnitTypes_DistanceMeters = core.Qgis.DistanceUnit.Meters
+    QgsUnitTypes_DistanceFeet = core.Qgis.DistanceUnit.Feet
+    QgsUnitTypes_DistanceDegrees = core.Qgis.DistanceUnit.Degrees
+    QgsUnitTypes_DistanceUnknownUnit = core.Qgis.DistanceUnit.Unknown
+    QgsUnitTypes_DistanceNauticalMiles = core.Qgis.DistanceUnit.NauticalMiles
+except AttributeError:
+    QgsUnitTypes_DistanceMeters = core.QgsUnitTypes.DistanceMeters
+    QgsUnitTypes_DistanceFeet = core.QgsUnitTypes.DistanceFeet
+    QgsUnitTypes_DistanceDegrees = core.QgsUnitTypes.DistanceDegrees
+    QgsUnitTypes_DistanceUnknownUnit = core.QgsUnitTypes.DistanceUnknownUnit
+    QgsUnitTypes_DistanceNauticalMiles = core.QgsUnitTypes.DistanceNauticalMiles
+
+try:
+    QgsMapLayer_VectorLayer = core.Qgis.LayerType.Vector
+except AttributeError:
+    QgsMapLayer_VectorLayer = core.QgsMapLayer.VectorLayer
+
+try:
+    QgsWkbTypes_PointGeometry = core.Qgis.GeometryType.Point
+    QgsWkbTypes_LineGeometry = core.Qgis.GeometryType.Line
+    QgsWkbTypes_PolygonGeometry = core.Qgis.GeometryType.Polygon
+except AttributeError:
+    QgsWkbTypes_PointGeometry = core.QgsWkbTypes.PointGeometry
+    QgsWkbTypes_LineGeometry = core.QgsWkbTypes.LineGeometry
+    QgsWkbTypes_PolygonGeometry = core.QgsWkbTypes.PolygonGeometry
 
 MAIN_DIALOG_CLASS, _ = uic.loadUiType(os.path.join(
     os.path.dirname(__file__), 'ui_go2streetview.ui'))
@@ -56,17 +203,48 @@ class go2streetviewDialog(QtWidgets.QDockWidget, MAIN_DIALOG_CLASS):
     def __init__(self):
         QtWidgets.QDialog.__init__(self)
         self.setupUi(self)
+        self._replace_webengine_placeholders()
+
+    def _replace_webengine_placeholders(self):
+        """Replace QWidget placeholders with QWebEngineView instances."""
+        if _QWebEngineView is None:
+            core.QgsMessageLog.logMessage(
+                "QWebEngineView not available - web views will not work",
+                'go2streetview', core.Qgis.MessageLevel.Critical)
+            return
+        # Create SV (Street View) web engine
+        self.SV = _QWebEngineView(self)
+        self.SV.setGeometry(self.SV_placeholder.geometry())
+        self.SV.setObjectName("SV")
+        self.SV.loadFinished.connect(self._check_webengine_health)
+        self.SV.load(QUrl("about:blank"))
+        self.SV_placeholder.hide()
+        # Create BE (Bird's Eye / Maps) web engine
+        self.BE = _QWebEngineView(self)
+        self.BE.setGeometry(self.BE_placeholder.geometry())
+        self.BE.setObjectName("BE")
+        self.BE.load(QUrl("about:blank"))
+        self.BE_placeholder.hide()
+
+    def _check_webengine_health(self, ok):
+        """One-shot probe on the initial about:blank load. ok=False means Chromium isn't rendering."""
+        try:
+            self.SV.loadFinished.disconnect(self._check_webengine_health)
+        except (TypeError, RuntimeError):
+            pass
+        if not ok:
+            _suggest_webengine_fix()
 
     def closeEvent(self, event):
-        print("closed")
+        core.QgsMessageLog.logMessage("closed", 'go2streetview', core.Qgis.MessageLevel.Info)
         self.closed_ev.emit(1)
 
     def resizeEvent (self, event):
-        print("resized")
+        core.QgsMessageLog.logMessage("resized", 'go2streetview', core.Qgis.MessageLevel.Info)
         self.resized_ev.emit(1)
 
     def enterEvent (self,event):
-        print("entered")
+        core.QgsMessageLog.logMessage("entered", 'go2streetview', core.Qgis.MessageLevel.Info)
         self.enter_ev.emit(1)
 
 # create the annotation dialog
@@ -163,19 +341,19 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
             self.infoBoxIni["infoLayer"] = txt
             #set dialog to default
             units = self.layerSet[txt].crs().mapUnits()
-            if units == core.QgsUnitTypes.DistanceMeters:
+            if units == QgsUnitTypes_DistanceMeters:
                 dValue = '100'
                 uStr = self.tr("(Meters)")
-            elif units == core.QgsUnitTypes.DistanceFeet:
+            elif units == QgsUnitTypes_DistanceFeet:
                 dValue = '300'
                 uStr = self.tr("(Feet)")
-            elif units == core.QgsUnitTypes.DistanceDegrees:
+            elif units == QgsUnitTypes_DistanceDegrees:
                 dValue = '0.000899838928832'
                 uStr = self.tr("(Degrees)")
-            elif units == core.QgsUnitTypes.DistanceUnknownUnit:
+            elif units == QgsUnitTypes_DistanceUnknownUnit:
                 dValue = ''
                 uStr = self.tr("(Unknown unit)")
-            elif units == core.QgsUnitTypes.DistanceNauticalMiles:
+            elif units == QgsUnitTypes_DistanceNauticalMiles:
                 dValue = ''
                 uStr = self.tr("(Nautical Miles)")
             self.distanceBuffer.setText(dValue)
@@ -183,7 +361,7 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
             self.infoField.clear()
             self.infoboxHtml.clear()
             self.iconPath.clear()
-            self.enableInfoBoxCheckbox.setCheckState(QtCore.Qt.Unchecked)
+            self.enableInfoBoxCheckbox.setCheckState(Qt_Unchecked)
             #self.infoBoxIni = {'infoLayerEnabled': None,'infoBoxTemplate': u'','infoField': '','infoBoxEnabled': None,'iconPath': '','infoLayer': '','distanceBuffer':'100'}
             self.saveIni()
 
@@ -192,7 +370,7 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
         self.layerSet = {}
         for layer_name, layer in core.QgsProject.instance().mapLayers().items():
             
-            if layer.type() == core.QgsMapLayer.VectorLayer and (layer.geometryType() in (core.QgsWkbTypes.PointGeometry, core.QgsWkbTypes.LineGeometry, core.QgsWkbTypes.PolygonGeometry)):
+            if layer.type() == QgsMapLayer_VectorLayer and (layer.geometryType() in (QgsWkbTypes_PointGeometry, QgsWkbTypes_LineGeometry, QgsWkbTypes_PolygonGeometry)):
                 self.layerSet[layer.name()] = layer
         if default:
             if default in self.layerSet.keys():
@@ -223,21 +401,21 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
         if self.infoBoxIni["infoLayer"] in self.layerSet.keys():
             self.QEX = gui.QgsExpressionBuilderDialog(self.layerSet[self.infoBoxIni["infoLayer"]],"Insert expression",None)
             self.QEX.setExpressionText(self.infoboxHtml.textCursor().selectedText().strip('[%').strip('%]').strip())
-            if self.QEX.exec_():
+            if self.QEX.exec():
                 self.infoboxHtml.insertPlainText('[% {} %]'.format(self.QEX.expressionText()))
 
     def editInfoFieldAction(self):
         if self.infoBoxIni["infoLayer"] in self.layerSet.keys():
             self.QEX = gui.QgsExpressionBuilderDialog(self.layerSet[self.infoBoxIni["infoLayer"]],"Insert expression",None)
             self.QEX.setExpressionText(self.infoField.text().strip('[%').strip('%]').strip())
-            if self.QEX.exec_():
+            if self.QEX.exec():
                 self.infoField.setText('[% {} %]'.format(self.QEX.expressionText()))
 
     def editIconPathAction(self):
         if self.infoBoxIni["infoLayer"] in self.layerSet.keys():
             self.QEX = gui.QgsExpressionBuilderDialog(self.layerSet[self.infoBoxIni["infoLayer"]],"Insert expression",None)
             self.QEX.setExpressionText(self.iconPath.text().strip('[%').strip('%]').strip())
-            if self.QEX.exec_():
+            if self.QEX.exec():
                 self.iconPath.setText('[% {} %]'.format(self.QEX.expressionText()))
 
     def populateComboBox(self,combo,list,predef = None,sort = None,msg = ""):
@@ -311,7 +489,7 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
 
     def getFieldContent(self,feat):
         if self.infoBoxIni["infoLayer"] in self.layerSet.keys():
-            idx = self.layerSet[self.infoBoxIni["infoLayer"]].fieldNameIndex(self.infoBoxIni["infoField"])
+            idx = self.layerSet[self.infoBoxIni["infoLayer"]].fields().lookupField(self.infoBoxIni["infoField"])
             return feat.attributes()[idx]
 
     def getInfolayer(self):
@@ -341,19 +519,19 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
             self.infoBoxIni = {'infoLayerEnabled': None,'infoBoxTemplate': u'','infoField': '','infoBoxEnabled': None,'iconPath': '','infoLayer': '','distanceBuffer':'100',"mapCommandsEnabled":None}
             self.loadPointLayers()
         if self.infoBoxIni["infoLayerEnabled"]:
-            self.enableInfoLayerCheckbox.setCheckState(QtCore.Qt.Checked)
+            self.enableInfoLayerCheckbox.setCheckState(Qt_Checked)
         else:
-            self.enableInfoLayerCheckbox.setCheckState(QtCore.Qt.Unchecked)
+            self.enableInfoLayerCheckbox.setCheckState(Qt_Unchecked)
         self.iconPath.setText(self.infoBoxIni["iconPath"])
         self.distanceBuffer.setText(self.infoBoxIni["distanceBuffer"])
         if self.infoBoxIni["infoBoxEnabled"]:
-            self.enableInfoBoxCheckbox.setCheckState(QtCore.Qt.Checked)
+            self.enableInfoBoxCheckbox.setCheckState(Qt_Checked)
         else:
-            self.enableInfoBoxCheckbox.setCheckState(QtCore.Qt.Unchecked)
+            self.enableInfoBoxCheckbox.setCheckState(Qt_Unchecked)
         if self.infoBoxIni["mapCommandsEnabled"]:
-            self.mapCommandsCheck.setCheckState(QtCore.Qt.Checked)
+            self.mapCommandsCheck.setCheckState(Qt_Checked)
         else:
-            self.enableInfoBoxCheckbox.setCheckState(QtCore.Qt.Unchecked)
+            self.enableInfoBoxCheckbox.setCheckState(Qt_Unchecked)
         self.infoboxHtml.setPlainText(html.unescape(self.infoBoxIni["infoBoxTemplate"]))
         self.enableInfoLayerAction(True)
         if self.infoIndex and self.enableInfoLayerCheckbox.isChecked():
@@ -387,7 +565,7 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
         context = core.QgsRectangle(point.x()-dist,point.y()-dist,point.x()+dist,point.y()+dist)
         try:
             return self.infoIndex.intersects(context)
-        except:
+        except Exception:
             return []
 
 
@@ -411,7 +589,7 @@ class infobox (QtWidgets.QDialog, INFOBOX_DIALOG_CLASS):
         self.saveIni()
         try:
             self.layersCombo.activated.disconnect(self.layersComboAction)
-        except:
+        except Exception:
             pass
         self.updateSpatialIndex()
         self.hide()
